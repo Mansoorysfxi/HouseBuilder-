@@ -1,0 +1,10 @@
+node_modules
+dist
+*.tsbuildinfo
+*.log
+.env*
+
+# Site notes and photos stay on this computer; the ones the site shows are in public/
+FEEDBACK.md
+feedback-images
+/*.jpeg
