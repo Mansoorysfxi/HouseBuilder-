@@ -42,6 +42,8 @@ export interface SceneMsg {
   dim: [number, number, number];
   map: { data: Uint8Array; w: number; h: number; perFt: number };
   storeys: [number, number];
+  /** Rays per probe and pass */
+  rays: number;
 }
 
 export interface LightMsg {
@@ -71,7 +73,7 @@ export interface VolumeMsg {
   done: boolean;
 }
 
-const RAYS = 64;
+let RAYS = 64;
 const PASSES = 8;
 
 // ------------------------------------------------------------------ triangles
@@ -628,6 +630,7 @@ ctx.onmessage = (e: MessageEvent<SceneMsg | LightMsg | FocusMsg>) => {
     if (m.kind === 'scene') {
       scene = Object.assign(m, { bvh: new Bvh(m.tri) });
       light = null;
+      RAYS = m.rays;
       const n = m.dim[0] * m.dim[1] * m.dim[2];
       bad = new Float32Array(n);
       sum = new Float32Array(n * 18);

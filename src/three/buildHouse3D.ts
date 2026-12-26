@@ -5,6 +5,7 @@ import { furnishRoom, terraceSet } from './furniture';
 import { Layer } from './kit';
 import { MatKey, MaterialBank } from './materials';
 import { buildPlanWalls, buildSlab, fitOpening, PlanRoom } from './planWalls';
+import { QUALITY } from './quality';
 import { Plants } from './plants';
 import { buildSite } from './site';
 import { SOFA, guestSeats, openSidesOf } from '../utils/walls';
@@ -44,7 +45,7 @@ export interface Lamp {
 }
 
 /** Shadow-casting lamps are a fixed set that is moved to where it matters, so shaders never recompile. */
-const LAMP_POOL = 6;
+const LAMP_POOL = QUALITY.lamps;
 
 export interface BuiltHouse {
   root: THREE.Group;
@@ -379,7 +380,7 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
   for (let i = 0; i < LAMP_POOL; i++) {
     const l = new THREE.PointLight(warm, 0, 30, 2);
     l.castShadow = true;
-    l.shadow.mapSize.set(512, 512);
+    l.shadow.mapSize.set(QUALITY.lampMap, QUALITY.lampMap);
     l.shadow.camera.near = 0.08;
     l.shadow.bias = -0.004;
     l.shadow.normalBias = 0.08;

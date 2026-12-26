@@ -1298,22 +1298,6 @@ input[type='number'].input {
   }
 }
 
-@media (max-width: 620px) {
-  .app {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .bar {
-    grid-template-columns: auto 1fr;
-    gap: 0 12px;
-    padding: 4px 6px 0 12px;
-  }
-  .views {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    height: 38px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1476,5 +1460,511 @@ input[type='number'].input {
   }
   .room-now {
     flex: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- phones */
+
+/* The class comes from usePhone(): narrow windows, and phones on their side */
+.phone {
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.phone .bar {
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  min-height: 50px;
+  padding: env(safe-area-inset-top) 6px 0 14px;
+}
+
+.phone .brand div {
+  display: block;
+}
+
+.phone .btn {
+  min-height: 42px;
+}
+
+.phone .btn.square {
+  width: 42px;
+}
+
+/* Fingers leave no hover behind */
+@media (hover: none) {
+  .btn.quiet:hover:not(:disabled):not(.on),
+  .dock button:hover:not(.on),
+  .row-btn:hover,
+  .room-row:hover {
+    background: none;
+  }
+  .btn:hover:not(:disabled):not(.quiet) {
+    background: var(--sheet);
+  }
+}
+
+.tabbar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 0 4px env(safe-area-inset-bottom);
+  background: var(--sheet);
+  border-top: 1px solid var(--line);
+}
+
+.tabbar button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  height: 56px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.tabbar button[aria-current] {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.tabbar button[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  width: 36px;
+  height: 3px;
+  background: var(--teal);
+}
+
+.tabbar-options::after {
+  content: '';
+  position: absolute;
+  inset: 12px auto 12px 0;
+  border-left: 1px solid var(--line);
+}
+
+.tabbar button[aria-expanded='true'] {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.tabbar button:disabled {
+  opacity: 0.38;
+}
+
+/* The options sheet */
+.phone .work.with-panel {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 60%;
+}
+
+.phone .panel {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  border-left: 0;
+  box-shadow: 0 -6px 20px rgba(20, 32, 31, 0.12);
+}
+
+.phone .panel-tabs {
+  gap: 0;
+  padding: 0 4px 0 8px;
+}
+
+.phone .panel-tabs [role='tab'] {
+  height: 50px;
+  padding: 0 11px;
+  font-size: 15px;
+}
+
+.phone .panel-tabs [role='tab'][aria-selected='true']::after {
+  inset: auto 11px -1px;
+}
+
+.panel-close {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+}
+
+.phone .panel-body {
+  padding-bottom: 12px;
+}
+
+/* Below 16px iOS zooms the page in on every field that is tapped */
+.phone .input {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone .segmented button {
+  min-height: 38px;
+  padding: 0 10px;
+}
+
+.phone :is(.swatches, .finishes) {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 10px 4px;
+}
+
+.phone .swatch {
+  width: min(36px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.phone .toggle {
+  min-height: 40px;
+}
+
+.phone .room-row {
+  min-height: 46px;
+}
+
+.phone .range {
+  height: 34px;
+}
+
+.phone .range::-webkit-slider-thumb {
+  width: 24px;
+  height: 24px;
+  margin-top: -10.5px;
+}
+
+.phone .range::-moz-range-thumb {
+  width: 19px;
+  height: 19px;
+}
+
+.phone .toast {
+  top: calc(60px + env(safe-area-inset-top));
+  width: max-content;
+}
+
+/* 3D view */
+.phone .side {
+  width: 196px;
+}
+
+.phone .where button {
+  min-height: 38px;
+  font-size: 15px;
+}
+
+.phone .viewer-actions .btn {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+}
+
+.phone .viewer-actions .btn span {
+  display: none;
+}
+
+.phone .dock {
+  bottom: 10px;
+  flex-flow: column;
+  gap: 6px;
+  width: calc(100% - 20px);
+  max-width: 480px;
+  padding: 6px;
+}
+
+.phone .dock button {
+  min-height: 42px;
+  padding: 0 13px;
+  justify-content: center;
+}
+
+.phone .dock button.icon {
+  flex: none;
+  width: 46px;
+  padding: 0;
+}
+
+.phone .dock .segmented {
+  flex: 1;
+}
+
+.phone .dock .segmented button {
+  min-height: 38px;
+  padding: 0 6px;
+}
+
+.phone .dock .segmented button.on {
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.chips {
+  display: flex;
+  gap: 2px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.phone .dock .chips button {
+  flex: 1 0 auto;
+  padding: 0 7px;
+  font-size: 14px;
+}
+
+.stepper,
+.dock-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.phone .stepper .room-now {
+  flex: 1;
+  min-width: 0;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.room-now svg {
+  flex: none;
+  color: var(--ink-2);
+  transition: transform 0.15s;
+}
+
+/* The map opens upwards */
+.room-now svg:not(.up) {
+  transform: rotate(180deg);
+}
+
+.tray {
+  display: grid;
+  gap: 8px;
+  padding: 4px 4px 10px;
+  border-bottom: 1px solid var(--line);
+  animation: tray 0.18s ease-out;
+}
+
+@keyframes tray {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.tray-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tray-row span {
+  flex: none;
+}
+
+.phone .dock .tray .range {
+  width: 100%;
+  margin: 0;
+}
+
+.tray-map {
+  justify-items: center;
+}
+
+.phone .mini {
+  width: auto;
+  max-width: 100%;
+  height: min(46dvh, 400px);
+  max-height: none;
+}
+
+.phone .walk-hint,
+.phone .viewer-job {
+  bottom: 128px;
+  width: max-content;
+}
+
+/* Plans and front view */
+.phone .canvas {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.phone .tools {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.phone .tools > .segmented {
+  flex: 1;
+}
+
+.phone .tools > .btn.on {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+
+.phone .tools .tool-group {
+  gap: 0;
+}
+
+.phone .tools .tool-group .btn {
+  padding: 0 9px;
+}
+
+.phone .underlay {
+  flex: 1;
+}
+
+.phone .underlay .range {
+  flex: 1;
+  width: 60px;
+}
+
+.phone .paper {
+  padding: 4px;
+}
+
+.phone .site-photo {
+  padding: 4px 0 4px 4px;
+}
+
+.chosen {
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.chosen > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.chosen strong,
+.chosen span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chosen span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.chosen .btn:not(.square) svg {
+  display: none;
+}
+
+/* With the options open, what is left of the screen goes to the drawing */
+.phone .with-panel :is(.chosen, .underlay, .tools > .tool-group, .readout) {
+  display: none;
+}
+
+.phone .reference {
+  gap: 24px;
+  padding: 16px;
+}
+
+/* On its side a phone is wide but very low: the tabs move to the left edge and options to the right */
+@media (orientation: landscape) and (max-height: 500px) {
+  .phone {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding-right: env(safe-area-inset-right);
+  }
+  .phone .bar {
+    display: none;
+  }
+  .phone .tabbar {
+    grid-column: 1;
+    grid-row: 1;
+    grid-template-columns: 74px;
+    grid-template-rows: repeat(5, 1fr);
+    padding: 0 0 0 env(safe-area-inset-left);
+    border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+  .phone .tabbar button {
+    height: auto;
+  }
+  .phone .tabbar button[aria-current]::before {
+    top: auto;
+    left: 0;
+    width: 3px;
+    height: 36px;
+  }
+  .phone .tabbar-options::after {
+    inset: 0 12px auto;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .phone .work {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .phone .work.with-panel {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .phone .panel {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    box-shadow: none;
+  }
+  .phone .dock {
+    right: 10px;
+    left: 10px;
+    flex-flow: row wrap;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    margin: 0 auto;
+    transform: none;
+  }
+  .phone .dock .chips,
+  .phone .dock .stepper {
+    flex: 1;
+    min-width: 200px;
+  }
+  .phone .dock-foot {
+    flex: none;
+    min-width: 270px;
+  }
+  .phone .tray {
+    flex-basis: 100%;
+  }
+  .phone .tray:not(.tray-map) {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 24px;
+  }
+  .phone .mini {
+    height: calc(100dvh - 104px);
+  }
+  .phone .walk-hint,
+  .phone .viewer-job {
+    bottom: 78px;
+  }
+  .phone .toast {
+    top: 12px;
+  }
+  .phone :is(.swatches, .finishes) {
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
   }
 }

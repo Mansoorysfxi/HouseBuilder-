@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality';
 
 /**
  * Procedural PBR textures, synthesised on the GPU.
@@ -482,7 +483,7 @@ export class TextureLab {
   get(id: RecipeId): PBRMaps {
     const hit = this.cache.get(id);
     if (hit) return hit;
-    const r = RECIPES[id];
+    const r = { ...RECIPES[id], size: RECIPES[id].size * QUALITY.texture };
     const shader = this.shader(id);
 
     const target = (size: number, srgb: boolean, type: THREE.TextureDataType, mip: boolean) => {

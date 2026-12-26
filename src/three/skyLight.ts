@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality';
 import { ROOM_PARS, roomUniforms } from './roomLight';
 
 /**
@@ -14,10 +15,10 @@ import { ROOM_PARS, roomUniforms } from './roomLight';
  * frames averaged, so the result converges to a smooth, noise-free sky.
  */
 
-export const SKY_N = 32;
-const GX = 8;
-const GY = 4;
-const TILE = 512;
+export const SKY_N = QUALITY.sky;
+const GX = QUALITY.skyCols;
+const GY = Math.ceil(SKY_N / GX);
+const TILE = QUALITY.skyTile;
 const HALF = 40; // ft covered either side of the house centre
 const REACH = 70; // ft, half the depth range
 
@@ -159,8 +160,11 @@ const SKY_APPLY = /* glsl */ `
   vec3 sNp = transformNormalByInverseViewMatrix( geometryNormal, viewMatrix );
   vec3 sR = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
   vec3 sP = vWPos + sN * .17;
+  vec3 rQ = vWPos - uPlan + sN * .16;
+  int room = roomAt( rQ );
   float dw = 1e-4, dv = 0., rw = 1e-4, rv = 0.;
-  for ( int i = 0; i < ${SKY_N}; i ++ ) {
+  // In a room only surfaces that reflect something above them look at the sky
+  if ( room < 0 || sR.y > 0. ) for ( int i = 0; i < ${SKY_N}; i ++ ) {
     float c = max( dot( sNp, uSkyDir[ i ] ), 0. );
     float s = max( dot( sR, uSkyDir[ i ] ), 0. ); s *= s; s *= s; s *= s;
     float v = ( c + s ) > .002 ? skyTap( i, sP ) : 0.;
@@ -169,8 +173,6 @@ const SKY_APPLY = /* glsl */ `
   float skyVis = dv / dw;
   float open = mix( .3, 1., skyVis );
   float up = saturate( sNp.y * .5 + .5 );
-  vec3 rQ = vWPos - uPlan + sN * .16;
-  int room = roomAt( rQ );
   if ( room >= 0 ) {
     // Indoors the solved room light replaces the open-air estimate
     irradiance = roomLight( room, rQ, sNp );

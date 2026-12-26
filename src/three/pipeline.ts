@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0., 1. ); }';
 
@@ -84,10 +85,12 @@ export class Pipeline {
   constructor(private renderer: THREE.WebGLRenderer) {
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    this.hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: QUALITY.samples });
+    // Phones cannot smooth between the pixels of a full float picture, and would show black instead
+    const fine = !QUALITY.thrifty && renderer.extensions.has('OES_texture_float_linear') && renderer.extensions.has('EXT_color_buffer_float');
     const acc = () =>
       new THREE.WebGLRenderTarget(1, 1, {
-        type: THREE.FloatType,
+        type: fine ? THREE.FloatType : THREE.HalfFloatType,
         depthBuffer: false,
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,

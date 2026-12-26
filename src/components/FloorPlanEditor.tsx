@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DoorOpen,
+  Footprints,
   Magnet,
   MousePointer2,
   PaintRoller,
+  Pencil,
   PlusSquare,
   Ruler,
   Sofa,
+  SlidersHorizontal,
   SquareSplitHorizontal,
+  X,
 } from 'lucide-react';
 import {
   EditorTool,
@@ -27,6 +31,8 @@ import {
 } from '../utils/units';
 import { COUNTER, SOFA, Side, guestSeats, kitchenRuns, openSidesOf } from '../utils/walls';
 import { publicFile } from '../utils/published';
+import { Place, canVisit, roomName } from '../utils/rooms';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
 interface FloorPlanEditorProps {
   meta: HouseMeta;
@@ -46,6 +52,10 @@ interface FloorPlanEditorProps {
   onAddOpening: (floor: FloorId, opening: Opening) => void;
   onSnapshotHistory: () => void;
   compact?: boolean;
+  /** Phone layout: the plan is for looking at until editing is switched on */
+  phone?: boolean;
+  onOpenOptions?: () => void;
+  onStepInside?: (p: Place) => void;
 }
 
 type DragState =
@@ -93,6 +103,9 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
   onAddOpening,
   onSnapshotHistory,
   compact = false,
+  phone = false,
+  onOpenOptions,
+  onStepInside,
 }) => {
   const floor = floors[activeFloor];
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -110,6 +123,21 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
   const plotH = meta.plotDepthFt * SCALE;
   const viewW = plotW + MARGIN * 2;
   const viewH = plotH + MARGIN * 2;
+
+  // On a phone a finger that means to move the plan would move a room, so editing is asked for first
+  const [editing, setEditing] = useState(false);
+  const locked = phone && !editing;
+  /** Lettering, larger where the plan is drawn small */
+  const type = phone ? 1.28 : 1;
+  // Trimmed margins on a phone leave more of its width to the plan itself
+  const trim = phone ? 26 : 0;
+  const viewBox = `${trim} ${trim} ${viewW - trim * 2} ${viewH - trim * 2}`;
+  usePinchZoom(svgRef, {
+    base: [trim, trim, viewW - trim * 2, viewH - trim * 2],
+    enabled: phone,
+    pan: locked,
+    onPinch: () => setDragState(null),
+  });
 
   const clientToFeet = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -196,9 +224,11 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [
     dragState,
@@ -285,6 +315,19 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
       onSelectItem(null);
     }
   };
+
+  /** The room or opening tapped on a phone, for the card under the plan */
+  const chosen = (() => {
+    const room = selectedItem?.kind === 'room' && floor.rooms.find((r) => r.id === selectedItem.id);
+    if (room)
+      return {
+        name: roomName(room),
+        size: `${formatFeetInches(room.w)} × ${formatFeetInches(room.h)}, ${formatArea(room.w, room.h)}`,
+        place: canVisit(room.type, room.w, room.h) ? { floor: activeFloor, room: room.id } : null,
+      };
+    const op = selectedItem?.kind === 'opening' && floor.openings.find((o) => o.id === selectedItem.id);
+    return op ? { name: op.label ?? 'Opening', size: `${formatFeetInches(op.width)} wide, ${formatFeetInches(op.height)} high`, place: null } : null;
+  })();
 
   // Compute summary areas for current floor
   const coveredSqFt = Math.round(
@@ -554,6 +597,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
     const isHoriz = op.orientation === 'horizontal';
 
     const startDrag = (e: React.PointerEvent) => {
+      if (locked) return;
       e.stopPropagation();
       onSelectItem({ kind: 'opening', id: op.id });
       if (tool !== 'select') return;
@@ -805,7 +849,21 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
           ))}
         </div>
 
-        <div className="tool-group" role="group" aria-label="Tools">
+        {phone && (
+          <button
+            type="button"
+            className={`btn ${editing ? 'on' : ''}`}
+            aria-pressed={editing}
+            onClick={() => {
+              setEditing((v) => !v);
+              setTool('select');
+            }}
+          >
+            {editing ? 'Done' : <><Pencil size={15} /> Edit</>}
+          </button>
+        )}
+
+        {!locked && <div className="tool-group" role="group" aria-label="Tools">
           {(
             [
               ['select', 'Select', 'Select, move and resize', MousePointer2],
@@ -819,7 +877,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
               {!compact && <span>{name}</span>}
             </button>
           ))}
-        </div>
+        </div>}
 
         <div className="tool-group" role="group" aria-label="Show">
           {(
@@ -829,7 +887,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
               [showDimensions, () => setShowDimensions((v) => !v), 'Dimensions', Ruler],
               [snapEnabled, () => setSnapEnabled((v) => !v), 'Snap to 3 inches', Magnet],
             ] as const
-          ).map(([on, flip, name, Icon]) => (
+          ).slice(0, locked ? 3 : 4).map(([on, flip, name, Icon]) => (
             <button key={name} type="button" className={`btn quiet square ${on ? 'on' : ''}`} aria-pressed={on} aria-label={name} title={name} onClick={flip}>
               <Icon size={16} />
             </button>
@@ -846,7 +904,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
 
       {tool !== 'select' && (
         <div className="hint" role="status">
-          Click on the plan to place the {tool.replace('add-', '')}.
+          {phone ? 'Tap' : 'Click'} on the plan to place the {tool.replace('add-', '')}.
           <button type="button" className="btn quiet" onClick={() => setTool('select')}>
             Cancel
           </button>
@@ -857,7 +915,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
       <div className="paper">
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${viewW} ${viewH}`}
+          viewBox={viewBox}
           className="plan"
           onClick={handleCanvasClick}
           onPointerMove={(e) => {
@@ -990,7 +1048,9 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
             return (
               <g
                 key={room.id}
+                onClick={locked ? () => onSelectItem({ kind: 'room', id: room.id }) : undefined}
                 onPointerDown={(e) => {
+                  if (locked) return;
                   e.stopPropagation();
                   onSelectItem({ kind: 'room', id: room.id });
                   if (tool !== 'select') return;
@@ -1042,7 +1102,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
                         y={labelY - (showDimensions ? 4 : -4)}
                         textAnchor="middle"
                         fontSize={
-                          !isVerticalLabel && rw < 85 ? 8.5 : 10.5
+                          !isVerticalLabel && rw < 85 ? 8.5 : 10.5 * type
                         }
                         fontWeight={700}
                         fill={textColor}
@@ -1054,10 +1114,10 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
                       {showDimensions && (
                         <text
                           x={labelX}
-                          y={labelY + 10}
+                          y={labelY + 10 * type}
                           textAnchor="middle"
                           fontSize={
-                            !isVerticalLabel && rw < 85 ? 7.5 : 9
+                            !isVerticalLabel && rw < 85 ? 7.5 : 9 * type
                           }
                           fill={subTextColor}
                           fontFamily="inherit"
@@ -1065,7 +1125,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
                           {formatFeetInches(room.w)} × {formatFeetInches(room.h)}
                         </text>
                       )}
-                      {showDimensions && !isVerticalLabel && rw >= 110 && rh >= 85 && room.id !== 'gf-stairs' && (
+                      {showDimensions && !phone && !isVerticalLabel && rw >= 110 && rh >= 85 && room.id !== 'gf-stairs' && (
                         <text
                           x={labelX}
                           y={labelY + 23}
@@ -1083,7 +1143,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
                 })()}
 
                 {/* 8 Resize Handles when selected */}
-                {isSelected && tool === 'select' && (
+                {isSelected && tool === 'select' && !locked && (
                   <g>
                     {(
                       [
@@ -1099,10 +1159,10 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
                     ).map(([handle, hx, hy, cursor]) => (
                       <rect
                         key={handle}
-                        x={hx - 4.5}
-                        y={hy - 4.5}
-                        width={9}
-                        height={9}
+                        x={hx - (phone ? 9 : 4.5)}
+                        y={hy - (phone ? 9 : 4.5)}
+                        width={phone ? 18 : 9}
+                        height={phone ? 18 : 9}
                         fill="#ffffff"
                         stroke="#0b7a75"
                         strokeWidth={1.5}
@@ -1132,7 +1192,13 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
           })}
 
           {/* Openings (Doors, Windows, Gates) Layer */}
-          <g>{floor.openings.map(renderOpening)}</g>
+          <g>
+            {floor.openings.map((op) => (
+              <g key={op.id} onClick={locked ? () => onSelectItem({ kind: 'opening', id: op.id }) : undefined}>
+                {renderOpening(op)}
+              </g>
+            ))}
+          </g>
 
           {/* Ground Floor Intermediate Gate Pillar between Car Gate & Stairs Gate (Feedback #1) */}
           {activeFloor === 'ground' &&
@@ -1179,11 +1245,12 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
               <line x1={MARGIN - 24} y1={MARGIN} x2={MARGIN - 24} y2={MARGIN + plotH} stroke="#4b5a58" />
               <line x1={MARGIN - 30} y1={MARGIN} x2={MARGIN - 18} y2={MARGIN} stroke="#14201f" />
               <line x1={MARGIN - 30} y1={MARGIN + plotH} x2={MARGIN - 18} y2={MARGIN + plotH} stroke="#14201f" />
+              <rect x={MARGIN - 33} y={MARGIN + plotH / 2 - 42} width={17} height={84} fill="#f3f6f5" />
               <text
-                x={MARGIN - 32}
+                x={MARGIN - 21}
                 y={MARGIN + plotH / 2}
                 textAnchor="middle"
-                transform={`rotate(-90 ${MARGIN - 32} ${MARGIN + plotH / 2})`}
+                transform={`rotate(-90 ${MARGIN - 21} ${MARGIN + plotH / 2})`}
                 fill="#14201f"
                 fontWeight={600}
               >
@@ -1212,6 +1279,25 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
         </svg>
       </div>
 
+      {locked && chosen ? (
+        <div className="chosen">
+          <div>
+            <strong>{chosen.name}</strong>
+            <span>{chosen.size}</span>
+          </div>
+          {chosen.place && (
+            <button type="button" className="btn" onClick={() => onStepInside?.(chosen.place!)}>
+              <Footprints size={16} /> Go in
+            </button>
+          )}
+          <button type="button" className="btn" onClick={onOpenOptions}>
+            <SlidersHorizontal size={16} /> Change
+          </button>
+          <button type="button" className="btn quiet square" onClick={() => onSelectItem(null)} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+      ) : (
       <div className="readout">
         <span>
           Covered <b>{coveredSqFt} sq ft</b>
@@ -1226,6 +1312,7 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
           {hoverCoords ? `${formatFeetInches(hoverCoords.x)} from left, ${formatFeetInches(hoverCoords.y)} from back` : 'Drag a room to move it, or its handles to resize'}
         </span>
       </div>
+      )}
     </div>
   );
 };

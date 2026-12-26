@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Camera, ChevronLeft, ChevronRight, DoorClosed, DoorOpen, House, Lightbulb, LightbulbOff, Moon, PencilRuler, PersonStanding, Sun, Sunset } from 'lucide-react';
+import { Box, Camera, ChevronDown, ChevronLeft, ChevronRight, DoorClosed, DoorOpen, House, Lightbulb, LightbulbOff, Map as MapIcon, Moon, PencilRuler, PersonStanding, Sun, Sunset } from 'lucide-react';
 import { FloorId, HouseDesign, TimeOfDay } from '../types/house';
 import { CameraId, Cutaway, DEFAULT_AZIMUTH, HouseEngine, Pick, STOREYS, VIEWS, Whereabouts } from '../three/engine';
 import { Place, canVisit, mainRoom, tour } from '../utils/rooms';
+import { recover } from '../three/quality';
 import { Marker, MiniPlan } from './MiniPlan';
 import { FacadeOutline } from './thumbs';
 
@@ -22,6 +23,9 @@ interface House3DViewerProps {
   onPick: (pick: Pick) => void;
   onEditFloor: (floor: FloorId) => void;
   onNotify: (msg: string) => void;
+  phone: boolean;
+  /** The options sheet is up and leaves only a strip of the picture */
+  covered: boolean;
 }
 
 const CAMERAS: CameraId[] = ['corner', 'street', 'entrance', 'terrace', 'aerial', 'rear'];
@@ -70,6 +74,8 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
   onPick,
   onEditFloor,
   onNotify,
+  phone,
+  covered,
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -92,6 +98,8 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
   const [job, setJob] = useState<{ label: string; progress: number | null } | null>(null);
   const [roomLamps, setRoomLamps] = useState(true);
   const [hint, setHint] = useState(false);
+  /** Phone: which drawer of the dock is open */
+  const [tray, setTray] = useState<'light' | 'map' | null>(null);
 
   useEffect(() => {
     let e: HouseEngine;
@@ -111,6 +119,12 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
           insideRef.current(here);
         },
         onPreparing: setPreparing,
+        onTrouble: (cause) =>
+          setFailed(
+            recover(cause)
+              ? 'Switching to a lighter version of the 3D view…'
+              : 'The 3D view could not run on this device. Closing other tabs or apps and loading the page again may help. The plans and the front view still work.'
+          ),
         // Written straight to the element: this fires for every refined frame
         onProgress: (p) => {
           setStarted(true);
@@ -140,6 +154,14 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
   useEffect(() => {
     engine.current?.setPaused(!active);
   }, [active]);
+
+  // Frame the house in the part of the screen the controls leave free
+  useEffect(() => {
+    if (!phone) engine.current?.setInsets({ top: 16, bottom: 64 });
+    else if (covered) engine.current?.setInsets({ top: 58, bottom: 12 });
+    else engine.current?.setInsets({ top: 66, bottom: window.innerHeight < 500 ? 74 : 124 });
+  }, [phone, covered]);
+  useEffect(() => setTray(null), [covered, !inside]);
 
   const fly = (id: CameraId) => {
     setCamera(id);
@@ -181,7 +203,7 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
   useEffect(() => {
     const w = where.current;
     if (w && inside) marker.current?.move(w.x, w.z, w.yaw, w.half);
-  }, [inside]);
+  }, [inside, tray]);
 
   const pickCamera = (id: CameraId) => {
     if (cutaway !== 'full') {
@@ -233,6 +255,120 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
   const facade = design.facade;
   const lifted = LEVELS.findIndex(([id]) => id === cutaway);
 
+  const visitRoom = (room: string) => {
+    if (!inside) return;
+    // Asking again for the same room returns to its viewpoint
+    if (room === inside.room) engine.current?.visit(inside);
+    else onChangeInside({ floor: inside.floor, room });
+  };
+  const flip = (t: 'light' | 'map') => setTray((v) => (v === t ? null : t));
+  const TimeIcon = TIMES.find(([id]) => id === timeOfDay)![2];
+
+  /** One card within reach of the thumb; what is needed less often waits in a drawer above it. */
+  const phoneDock = (
+    <div className="dock sheet">
+      {tray === 'light' && (
+        <div className="tray">
+          <div className="segmented" role="group" aria-label="Time of day">
+            {TIMES.map(([id, name, Icon]) => (
+              <button key={id} type="button" className={timeOfDay === id ? 'on' : ''} aria-pressed={timeOfDay === id} onClick={() => onChangeTimeOfDay(id)}>
+                <Icon size={16} /> {name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+          <label className="tray-row">
+            <span>Sun direction</span>
+            <input type="range" className="range" min={-80} max={80} step={1} value={azimuth} disabled={timeOfDay === 'night'} onChange={(e) => setAzimuth(parseFloat(e.target.value))} />
+          </label>
+          {inside ? (
+            <label className="toggle">
+              Room lights
+              <input type="checkbox" checked={roomLamps} onChange={() => setRoomLamps((v) => !v)} />
+            </label>
+          ) : (
+            <>
+              <label className="toggle">
+                Car gate open
+                <input type="checkbox" checked={facade.porchGateOpen} onChange={onToggleCarGate} />
+              </label>
+              {facade.splitDoubleGates && (
+                <label className="toggle">
+                  Stairs gate open
+                  <input type="checkbox" checked={facade.stairsGateOpen} onChange={onToggleStairsGate} />
+                </label>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {tray === 'map' && inside && (
+        <div className="tray tray-map">
+          <MiniPlan
+            design={design}
+            floor={inside.floor}
+            current={inside.room}
+            onVisit={(room) => {
+              visitRoom(room);
+              setTray(null);
+            }}
+            marker={marker}
+          />
+        </div>
+      )}
+
+      {inside ? (
+        <div className="stepper" role="group" aria-label="Room">
+          <button type="button" className="icon" onClick={() => goTo(stop - 1)} aria-label="Previous room">
+            <ChevronLeft size={22} />
+          </button>
+          <button type="button" className="room-now" aria-expanded={tray === 'map'} onClick={() => flip('map')}>
+            <span aria-live="polite">{stops[stop]?.name ?? 'Inside'}</span>
+            <ChevronDown size={16} className={tray === 'map' ? 'up' : ''} />
+          </button>
+          <button type="button" className="icon" onClick={() => goTo(stop + 1)} aria-label="Next room">
+            <ChevronRight size={22} />
+          </button>
+        </div>
+      ) : (
+        <div className="chips" role="group" aria-label="Camera">
+          {CAMERAS.map((id) => (
+            <button key={id} type="button" className={camera === id ? 'on' : ''} aria-pressed={camera === id} onClick={() => pickCamera(id)}>
+              {VIEWS[id].label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="dock-foot">
+        {inside && (
+          <button type="button" className={`icon ${tray === 'map' ? 'on' : ''}`} aria-pressed={tray === 'map'} aria-label="Map of the rooms" onClick={() => flip('map')}>
+            <MapIcon size={20} />
+          </button>
+        )}
+        {inside ? (
+          <div className="segmented" role="group" aria-label="Floor">
+            {FLOOR_TABS.map(([id, name]) => (
+              <button key={id} type="button" className={inside.floor === id ? 'on' : ''} aria-pressed={inside.floor === id} onClick={() => inside.floor !== id && onChangeInside(mainRoom(design, id))}>
+                {name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="segmented" role="group" aria-label="Lift floors off to look inside">
+            {LEVELS.map(([id, name]) => (
+              <button key={id} type="button" className={id === cutaway ? 'on' : ''} aria-pressed={id === cutaway} aria-label={name} onClick={() => onChangeCutaway(id)}>
+                {id === 'full' ? 'Whole' : name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" className={`icon ${tray === 'light' ? 'on' : ''}`} aria-pressed={tray === 'light'} aria-label={inside ? 'Light' : 'Light and gates'} onClick={() => flip('light')}>
+          <TimeIcon size={20} />
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="viewer" hidden={!active}>
       <div ref={host} className="viewer-canvas" />
@@ -253,7 +389,7 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
         )
       )}
 
-      {started && (
+      {started && !failed && (
         <>
           <div className="side">
             <div className="segmented sheet where" role="group" aria-label="Where to look from">
@@ -265,7 +401,7 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
               </button>
             </div>
 
-            {inside ? (
+            {phone ? null : inside ? (
               <div className="walkmap sheet">
                 <div className="segmented" role="group" aria-label="Floor">
                   {FLOOR_TABS.map(([id, name]) => (
@@ -284,11 +420,7 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
                   design={design}
                   floor={inside.floor}
                   current={inside.room}
-                  onVisit={(room) => {
-                    // Asking again for the same room returns to its viewpoint
-                    if (room === inside.room) engine.current?.visit(inside);
-                    else onChangeInside({ floor: inside.floor, room });
-                  }}
+                  onVisit={visitRoom}
                   marker={marker}
                 />
               </div>
@@ -316,16 +448,17 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
             )}
           </div>
 
-          <div className="viewer-actions">
+          {!covered && <div className="viewer-actions">
             <button type="button" className="btn sheet" onClick={takePhoto} disabled={!!job} title="Save this view as a large image">
               <Camera size={16} /> <span>Save photo</span>
             </button>
             <button type="button" className="btn sheet" onClick={exportModel} disabled={!!job} title="Download the house as a GLB file">
               <Box size={16} /> <span>Export 3D</span>
             </button>
-          </div>
+          </div>}
 
-          <div className="dock sheet">
+          {phone && !covered && phoneDock}
+          {!phone && <div className="dock sheet">
             {inside ? (
               <div className="dock-group" role="group" aria-label="Room">
                 <button type="button" className="icon" onClick={() => goTo(stop - 1)} aria-label="Previous room" title="Previous room">
@@ -392,11 +525,11 @@ export const House3DViewer: React.FC<House3DViewerProps> = ({
               )}
             </div>
             )}
-          </div>
+          </div>}
 
-          {inside && hint && !job && !preparing && (
+          {inside && hint && !job && !preparing && !tray && !covered && (
             <div className="walk-hint" role="status">
-              Drag to look around. Click the floor to walk there, or use the arrow keys.
+              {phone ? 'Drag to look around. Tap the floor to walk there.' : 'Drag to look around. Click the floor to walk there, or use the arrow keys.'}
             </div>
           )}
 

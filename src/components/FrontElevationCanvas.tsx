@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Columns2,
   DoorClosed,
@@ -18,6 +18,7 @@ import {
 } from '../types/house';
 import { formatFeetInches } from '../utils/units';
 import { publicFile } from '../utils/published';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
 interface FrontElevationCanvasProps {
   meta: HouseMeta;
@@ -28,6 +29,7 @@ interface FrontElevationCanvasProps {
   onToggleCarGateOpen: () => void;
   onToggleStairsGateOpen: () => void;
   onToggleLighting: () => void;
+  phone?: boolean;
 }
 
 const PX = 24; // pixels per foot horizontally & vertically
@@ -91,8 +93,10 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
   onToggleCarGateOpen,
   onToggleStairsGateOpen,
   onToggleLighting,
+  phone = false,
 }) => {
   const [comparePhoto, setComparePhoto] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const gfH = floors.ground.ceilingHeightFt;
   const gfSlab = floors.ground.slabThicknessFt;
@@ -105,6 +109,8 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
   const houseW = meta.plotWidthFt * PX;
   const svgW = LEFT_PAD + houseW + RIGHT_PAD;
   const svgH = TOP_PAD + totalHeightFt * PX + GROUND_PAD;
+
+  usePinchZoom(svgRef, { base: [0, 0, svgW, svgH], enabled: phone, pan: true });
 
   const yAt = (ftAboveStreet: number) => svgH - GROUND_PAD - ftAboveStreet * PX;
   const xAt = (ftFromLeft: number) => LEFT_PAD + ftFromLeft * PX;
@@ -1774,7 +1780,7 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
         )}
 
         <div className="paper">
-          <svg viewBox={`0 0 ${svgW} ${svgH}`} className="elevation-svg">
+          <svg ref={svgRef} viewBox={`0 0 ${svgW} ${svgH}`} className="elevation-svg">
             <defs>
               <linearGradient id="sky-grad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={skyGrad[0]} />
@@ -2080,7 +2086,7 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
             {/* Left Architectural Elevation Level Callouts */}
             <g
               fontFamily="inherit"
-              fontSize={8.5}
+              fontSize={phone ? 11 : 8.5}
               fill={timeOfDay === 'day' ? '#0f172a' : '#cbd5e1'}
             >
               {[
@@ -2103,7 +2109,7 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
                   <text x={8} y={yAt(lv.z) - 4} fontWeight={600}>
                     {lv.label}
                   </text>
-                  <text x={8} y={yAt(lv.z) + 9} opacity={0.7}>
+                  <text x={8} y={yAt(lv.z) + (phone ? 12 : 9)} opacity={0.7}>
                     +{formatFeetInches(lv.z)}
                   </text>
                 </g>
@@ -2111,7 +2117,7 @@ export const FrontElevationCanvas: React.FC<FrontElevationCanvasProps> = ({
             </g>
 
             {/* Width Callout at Bottom */}
-            <g fontFamily="inherit" fontSize={10} fill="#e2e8f0">
+            <g fontFamily="inherit" fontSize={phone ? 13 : 10} fill="#e2e8f0">
               <line
                 x1={xAt(0)}
                 y1={svgH - 22}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { ArrowLeft, Copy, Download, FlipHorizontal2, PersonStanding, RotateCw, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Copy, Download, FlipHorizontal2, PersonStanding, RotateCcw, RotateCw, Trash2, Upload, X } from 'lucide-react';
 import {
   AccentMaterial,
   CeilingStyleId,
@@ -44,6 +44,10 @@ interface ConfiguratorPanelProps {
   onStepInside: (p: Place) => void;
   /** Already standing in the selected room */
   inside: boolean;
+  /** On a phone the panel is a sheet that has to be put away again... */
+  onClose?: () => void;
+  /** ...and holds what there is no room for in the bar */
+  onStartOver?: () => void;
   onUpdateFacade: (patch: Partial<FacadeConfig>) => void;
   onApplyPreset: (presetKey: string) => void;
   onApplyThirdFloorLayout: (layoutKey: string) => void;
@@ -127,6 +131,8 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
   onSelectItem,
   onStepInside,
   inside,
+  onClose,
+  onStartOver,
   onUpdateFacade: set,
   onApplyPreset,
   onApplyThirdFloorLayout,
@@ -234,6 +240,13 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
             {name}
           </button>
         ))}
+        {onClose && (
+          <span className="panel-close" role="none">
+            <button type="button" className="btn quiet square" onClick={onClose} aria-label="Close options">
+              <X size={20} />
+            </button>
+          </span>
+        )}
       </div>
 
       <div className="panel-body" ref={bodyRef} key={activeTab === 'inspector' ? 'inspector' : activeTab}>
@@ -736,6 +749,15 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 <Upload size={15} /> Open a design file
               </button>
             </Section>
+
+            {onStartOver && (
+              <Section title="Start over">
+                <p className="note">Puts back the original plans and colours. You can undo this.</p>
+                <button type="button" className="btn" onClick={onStartOver}>
+                  <RotateCcw size={15} /> Start over
+                </button>
+              </Section>
+            )}
           </>
         )}
       </div>

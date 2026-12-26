@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { BuiltHouse, IndoorRoom, Lamp } from './buildHouse3D';
 import { Atmosphere } from './sky';
 import type { FocusMsg, LightMsg, RoomGrid, SceneMsg, TraceLamp, VolumeMsg } from './lightWorker';
+import { QUALITY } from './quality';
 
 /** Rooms the shader can address, over all storeys */
 const MAX_ROOMS = 40;
@@ -15,7 +16,7 @@ const blank3D = () => {
   return t;
 };
 const blank2D = () => {
-  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
   t.needsUpdate = true;
   return t;
 };
@@ -28,10 +29,13 @@ export const roomUniforms = {
   /** Plan width and depth, then the heights where the 1st and 3rd floors start */
   uPlanSize: { value: new THREE.Vector4(1, 1, 1, 1) },
   uRoomVol: { value: blank3D() as THREE.Data3DTexture },
+  /**
+   * Which room each spot belongs to, one storey per channel, followed by three texels per room:
+   * first probe + offset, 1 / extent, probe counts. A texture, because phones have no space for
+   * a table this long among the shader's uniforms.
+   */
   uRoomMap: { value: blank2D() as THREE.DataTexture },
   uVolSize: { value: new THREE.Vector3(1, 1, 1) },
-  /** Three entries per room: first probe + offset, 1 / extent, probe counts */
-  uRoom: { value: Array.from({ length: MAX_ROOMS * 3 }, () => new THREE.Vector4()) },
 };
 
 export const ROOM_PARS = /* glsl */ `
@@ -39,20 +43,23 @@ uniform float uIndoor;
 uniform vec3 uPlan;
 uniform vec4 uPlanSize;
 uniform highp sampler3D uRoomVol;
-uniform sampler2D uRoomMap;
+uniform highp sampler2D uRoomMap;
 uniform vec3 uVolSize;
-uniform vec4 uRoom[ ${MAX_ROOMS * 3} ];
 
+vec4 roomRow( int id, int k ) {
+  int w = textureSize( uRoomMap, 0 ).x, i = id * 3 + k;
+  return texelFetch( uRoomMap, ivec2( i % w, int( uPlanSize.y * ${MAP_PER_FT}. + .5 ) + i / w ), 0 );
+}
 int roomAt( vec3 q ) {
   if ( uIndoor < .5 || q.x < 0. || q.z < 0. || q.x > uPlanSize.x || q.z > uPlanSize.y ) return -1;
-  vec4 m = textureLod( uRoomMap, q.xz / uPlanSize.xy, 0. );
-  int id = int( ( q.y < uPlanSize.z ? m.r : q.y < uPlanSize.w ? m.g : m.b ) * 255. + .5 ) - 1;
+  vec4 m = texelFetch( uRoomMap, ivec2( min( q.xz, uPlanSize.xy - .001 ) * ${MAP_PER_FT}. ), 0 );
+  int id = int( ( q.y < uPlanSize.z ? m.r : q.y < uPlanSize.w ? m.g : m.b ) + .5 ) - 1;
   if ( id < 0 ) return -1;
-  return q.y > uRoom[ id * 3 ].y + 1. / uRoom[ id * 3 + 1 ].y + .8 ? -1 : id;
+  return q.y > roomRow( id, 0 ).y + 1. / roomRow( id, 1 ).y + .8 ? -1 : id;
 }
 vec3 roomLight( int id, vec3 q, vec3 n ) {
-  vec4 a = uRoom[ id * 3 ];
-  vec3 t = clamp( ( q - a.xyz ) * uRoom[ id * 3 + 1 ].xyz, 0., 1. ) * ( uRoom[ id * 3 + 2 ].xyz - 1. ) + .5;
+  vec4 a = roomRow( id, 0 );
+  vec3 t = clamp( ( q - a.xyz ) * roomRow( id, 1 ).xyz, 0., 1. ) * ( roomRow( id, 2 ).xyz - 1. ) + .5;
   t.x += a.w;
   vec3 s = 1. / vec3( uVolSize.xy, uVolSize.z * 6. );
   vec3 w = n * n;
@@ -170,13 +177,16 @@ export class RoomLight {
     u.uPlan.value.setFromMatrixPosition(house.root.matrixWorld);
     u.uPlanSize.value.set(w / MAP_PER_FT, h / MAP_PER_FT, house.storeys[0], house.storeys[1]);
     u.uVolSize.value.set(...this.dim);
+    const rows = Math.ceil((MAX_ROOMS * 3) / w);
+    const table = new Float32Array(w * (h + rows) * 4);
+    table.set(map);
     grids.forEach((g, i) => {
-      u.uRoom.value[i * 3].set(g.min[0], g.min[1], g.min[2], g.at);
-      u.uRoom.value[i * 3 + 1].set(1 / g.size[0], 1 / g.size[1], 1 / g.size[2], 0);
-      u.uRoom.value[i * 3 + 2].set(g.n[0], g.n[1], g.n[2], 0);
+      table.set([...g.min, g.at], (w * h + i * 3) * 4);
+      table.set(g.size.map((v) => 1 / v), (w * h + i * 3 + 1) * 4);
+      table.set(g.n, (w * h + i * 3 + 2) * 4);
     });
     u.uRoomMap.value.dispose();
-    const tex = new THREE.DataTexture(map, w, h);
+    const tex = new THREE.DataTexture(table, w, h + rows, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
     u.uRoomMap.value = tex;
     // Until the first pass is in, a plain even light
@@ -201,6 +211,7 @@ export class RoomLight {
       dim: this.dim,
       map: { data: map, w, h, perFt: MAP_PER_FT },
       storeys: house.storeys,
+      rays: QUALITY.rays,
     };
     this.post(msg, [msg.tri.buffer, msg.mat.buffer]);
   }

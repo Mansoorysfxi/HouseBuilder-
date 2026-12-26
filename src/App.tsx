@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CloudOff, Loader, PanelRightClose, PanelRightOpen, Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import { Box, Check, CloudOff, House, Images, LayoutDashboard, Loader, PanelRightClose, PanelRightOpen, Redo2, RotateCcw, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { FacadeConfig, FloorId, FloorPlan, Opening, Room, TimeOfDay, ViewMode } from './types/house';
 import { createDefaultHouseDesign, FACADE_PRESETS, migrateHouseDesign, THIRD_FLOOR_LAYOUTS } from './data/defaultHouse';
 import { FloorPlanEditor } from './components/FloorPlanEditor';
@@ -10,6 +10,7 @@ import { SaveState, useDesignStore } from './useDesignStore';
 import type { Cutaway, Pick } from './three/engine';
 import { Place, canVisit, mainRoom } from './utils/rooms';
 import { PUBLISHED } from './utils/published';
+import { usePhone } from './utils/usePhone';
 
 const House3DViewer = lazy(() => import('./components/House3DViewer').then((m) => ({ default: m.House3DViewer })));
 
@@ -21,6 +22,14 @@ const VIEWS: Array<[ViewMode, string]> = [
   ['elevation', 'Elevation'],
   ['split', 'Side by side'],
   ['reference', 'Site reference'],
+];
+
+/** On a phone two drawings side by side are too small to read, so that view is left out */
+const PHONE_VIEWS: Array<[ViewMode, string, typeof Box]> = [
+  ['model3d', '3D', Box],
+  ['plan', 'Plans', LayoutDashboard],
+  ['elevation', 'Front', House],
+  ['reference', 'Site', Images],
 ];
 
 const SAVE_LABEL: Record<SaveState, [string, typeof Check, string]> = {
@@ -62,7 +71,8 @@ export function App() {
   /** Room being walked through in 3D; null while looking from outside */
   const [inside, setInside] = useState<Place | null>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>('styles');
-  const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 900);
+  const phone = usePhone();
+  const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 900 && !phone);
   const [focus, setFocus] = useState<{ section: FacadeSection; n: number } | null>(null);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [selected, setSelected] = useState<Selection>(null);
@@ -231,6 +241,8 @@ export function App() {
   /** Clicking the model opens the controls for that surface, or for the room when looking inside. */
   const pickSurface = useCallback(
     (p: Pick) => {
+      // On a phone a stray tap must not bring up a sheet over half the screen
+      if (phone && !panelOpen) return;
       const inside = p.floor === 'ground' || p.floor === 'first' || p.floor === 'third';
       const section = SECTION_OF[p.part];
       const indoorPart = p.part.startsWith('floor:') || p.part.startsWith('paint:') || !section;
@@ -250,7 +262,7 @@ export function App() {
       setPanelOpen(true);
       setFocus((f) => ({ section, n: (f?.n ?? 0) + 1 }));
     },
-    [cutaway, design.floors, select]
+    [cutaway, design.floors, select, phone, panelOpen]
   );
 
   useEffect(() => {
@@ -290,9 +302,15 @@ export function App() {
   const toggleCarGate = () => updateState({ porchGateOpen: !design.facade.porchGateOpen });
   const toggleStairsGate = () => updateState({ stairsGateOpen: !design.facade.stairsGateOpen });
   const hasPanel = viewMode !== 'reference';
+  useEffect(() => {
+    if (phone && viewMode === 'split') setViewMode('plan');
+  }, [phone, viewMode]);
+  useEffect(() => {
+    if (phone) setPanelOpen(false);
+  }, [phone]);
 
   return (
-    <div className="app">
+    <div className={phone ? 'app phone' : 'app'}>
       <header className="bar">
         <div className="brand">
           <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
@@ -307,13 +325,15 @@ export function App() {
           </div>
         </div>
 
-        <nav className="views" aria-label="Views">
-          {VIEWS.map(([id, name]) => (
-            <button key={id} type="button" aria-current={viewMode === id ? 'page' : undefined} onClick={() => setViewMode(id)}>
-              {name}
-            </button>
-          ))}
-        </nav>
+        {!phone && (
+          <nav className="views" aria-label="Views">
+            {VIEWS.map(([id, name]) => (
+              <button key={id} type="button" aria-current={viewMode === id ? 'page' : undefined} onClick={() => setViewMode(id)}>
+                {name}
+              </button>
+            ))}
+          </nav>
+        )}
 
         <div className="bar-actions">
           <button type="button" className="btn quiet square" onClick={store.undo} disabled={!store.canUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
@@ -322,13 +342,17 @@ export function App() {
           <button type="button" className="btn quiet square" onClick={store.redo} disabled={!store.canRedo} aria-label="Redo" title="Redo (Ctrl+Y)">
             <Redo2 size={17} />
           </button>
-          <button type="button" className="btn quiet square" onClick={reset} aria-label="Start over from the original plans" title="Start over from the original plans">
-            <RotateCcw size={16} />
-          </button>
-          <button type="button" className={`btn quiet save ${store.saveState}`} onClick={saveNow} title={saveHint}>
-            <SaveIcon size={15} /> <span>{saveText}</span>
-          </button>
-          {hasPanel && (
+          {!phone && (
+            <>
+              <button type="button" className="btn quiet square" onClick={reset} aria-label="Start over from the original plans" title="Start over from the original plans">
+                <RotateCcw size={16} />
+              </button>
+              <button type="button" className={`btn quiet save ${store.saveState}`} onClick={saveNow} title={saveHint}>
+                <SaveIcon size={15} /> <span>{saveText}</span>
+              </button>
+            </>
+          )}
+          {hasPanel && !phone && (
             <button
               type="button"
               className="btn quiet square"
@@ -364,6 +388,8 @@ export function App() {
                   setViewMode('plan');
                 }}
                 onNotify={notify}
+                phone={phone}
+                covered={phone && panelOpen}
               />
             </Suspense>
           )}
@@ -383,6 +409,12 @@ export function App() {
                 onAddOpening={addOpening}
                 onSnapshotHistory={store.hold}
                 compact={viewMode === 'split'}
+                phone={phone}
+                onOpenOptions={() => setPanelOpen(true)}
+                onStepInside={(p) => {
+                  goInside(p);
+                  setViewMode('model3d');
+                }}
               />
             </div>
           )}
@@ -398,6 +430,7 @@ export function App() {
                 onToggleCarGateOpen={toggleCarGate}
                 onToggleStairsGateOpen={toggleStairsGate}
                 onToggleLighting={() => updateState({ lighting: { ...design.facade.lighting, enabled: !design.facade.lighting.enabled } })}
+                phone={phone}
               />
             </div>
           )}
@@ -418,7 +451,10 @@ export function App() {
             onStepInside={(p) => {
               goInside(p);
               setViewMode('model3d');
+              if (phone) setPanelOpen(false);
             }}
+            onClose={phone ? () => setPanelOpen(false) : undefined}
+            onStartOver={phone ? reset : undefined}
             inside={viewMode === 'model3d' && !!inside}
             onUpdateFacade={updateFacade}
             onApplyPreset={applyPreset}
@@ -433,6 +469,29 @@ export function App() {
           />
         )}
       </main>
+
+      {phone && (
+        <nav className="tabbar" aria-label="Views">
+          {PHONE_VIEWS.map(([id, name, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={viewMode === id ? 'page' : undefined}
+              onClick={() => {
+                setViewMode(id);
+                setPanelOpen(false);
+              }}
+            >
+              <Icon size={21} />
+              {name}
+            </button>
+          ))}
+          <button type="button" className="tabbar-options" disabled={!hasPanel} aria-expanded={hasPanel && panelOpen} onClick={() => setPanelOpen((o) => !o)}>
+            <SlidersHorizontal size={21} />
+            Customise
+          </button>
+        </nav>
+      )}
 
       {toast && (
         <div className="toast" role="status">

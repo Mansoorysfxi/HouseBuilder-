@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality';
 
 /**
  * Bathroom mirrors.
@@ -22,7 +23,7 @@ export const mirrorGlass = new THREE.ShaderMaterial({
 });
 
 /** Size of the reflected picture relative to the screen */
-const SCALE = 0.8;
+const SCALE = QUALITY.mirror;
 
 export class Mirrors {
   private target: THREE.WebGLRenderTarget | null = null;
@@ -37,7 +38,7 @@ export class Mirrors {
     let near = Infinity;
     const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
     const [p, n, face] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    if (sees && all.length) {
+    if (sees && all.length && SCALE) {
       this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const m of all) {
         p.setFromMatrixPosition(m.matrixWorld);
@@ -52,7 +53,7 @@ export class Mirrors {
     if (!best) return;
 
     const [w, h] = [Math.round(size.w * SCALE), Math.round(size.h * SCALE)];
-    this.target ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    this.target ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: QUALITY.samples });
     if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
 
     // The same eye on the far side of the glass

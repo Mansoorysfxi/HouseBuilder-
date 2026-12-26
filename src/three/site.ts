@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality';
 import { HouseDesign } from '../types/house';
 import { Layer, seeded } from './kit';
 import { MatKey, MaterialBank } from './materials';
@@ -176,14 +177,14 @@ export function buildSite(
   // Rough grass on the open plot and verges, thinning out with distance and near the wall
   const spots: Array<[number, number, number, number]> = [];
   let guard = 0;
-  while (spots.length < 5200 && guard++ < 60000) {
+  while (spots.length < 5200 * QUALITY.grass && guard++ < 60000) {
     const gx = -0.9 - Math.pow(r(), 1.5) * 62;
     const gz = -34 + r() * (STREET_Z0 + 33);
     const clump = Math.sin(gx * 0.42 + 1.3) * Math.sin(gz * 0.36) + 0.6 * Math.sin(gx * 1.1 + gz * 0.8);
     if (clump + r() * 1.5 < 0.72) continue;
     spots.push([gx, -0.03, gz, 0.75 + r() * 0.8]);
   }
-  for (let k = 0; k < 900; k++) spots.push([-70 + r() * 150, -0.03, STREET_Z1 + 0.8 + r() * 5.6, 0.6 + r() * 0.7]);
+  for (let k = 0; k < 900 * QUALITY.grass; k++) spots.push([-70 + r() * 150, -0.03, STREET_Z1 + 0.8 + r() * 5.6, 0.6 + r() * 0.7]);
   plants.grass(site, bank, spots, 13);
 
   L.flush(bank);

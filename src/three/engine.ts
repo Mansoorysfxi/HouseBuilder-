@@ -7,6 +7,7 @@ import { MaterialBank } from './materials';
 import { Mirrors } from './mirrors';
 import { Pipeline } from './pipeline';
 import { Plants } from './plants';
+import { QUALITY, drawing } from './quality';
 import { RoomLight, roomUniforms } from './roomLight';
 import { ATMOSPHERES, SkyDome } from './sky';
 import { SKY_CASTER_LAYER, SkyVisibility, skyUniforms } from './skyLight';
@@ -54,7 +55,8 @@ interface Pose {
 export const DEFAULT_AZIMUTH = -18;
 
 /** Frames averaged once the camera rests; after this the renderer goes idle. */
-const SETTLE_FRAMES = 96;
+const SETTLE_FRAMES = QUALITY.frames;
+const OPEN_FLOOR_LIGHT = new THREE.Color('#ffd9a6');
 /** Milliseconds of stillness before refinement starts */
 const SETTLE_DELAY = 140;
 
@@ -116,6 +118,8 @@ export interface EngineEvents {
   onUserMove?: () => void;
   /** True while shaders for the current lighting are still being prepared */
   onPreparing?: (busy: boolean) => void;
+  /** The device could not run a shader, or took the graphics away; nothing more will be drawn */
+  onTrouble?: (cause: 'lost' | 'shader') => void;
 }
 
 export class HouseEngine {
@@ -163,8 +167,8 @@ export class HouseEngine {
   private dirtyScene = true;
   private texturesReady = false;
   private dirtyLight = true;
-  /** Which light set-ups (lamps off / lamps on) have compiled shaders */
-  private compiled = { off: false, on: false };
+  /** Which light set-ups (all lamps off, all on, only those in the rooms) have compiled shaders */
+  private compiled = { off: false, on: false, in: false };
   private compiling = false;
   private observer: ResizeObserver;
 
@@ -191,6 +195,12 @@ export class HouseEngine {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onLost);
+    this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      if (gl.isContextLost() || this.dead) return;
+      console.error('Shader:', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs));
+      this.fail('shader');
+    };
 
     this.pipeline = new Pipeline(this.renderer);
     this.mirrors = new Mirrors(this.renderer);
@@ -203,7 +213,7 @@ export class HouseEngine {
     this.scene.fog = new THREE.FogExp2(0xffffff, 0.001);
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.mapSize.set(QUALITY.sunMap, QUALITY.sunMap);
     const sc = this.sun.shadow.camera;
     sc.near = 10;
     sc.far = 260;
@@ -250,6 +260,19 @@ export class HouseEngine {
     this.lab.warm().then(() => (this.texturesReady = true));
     this.raf = requestAnimationFrame(this.tick);
   }
+
+  private onLost = (e: Event) => {
+    e.preventDefault();
+    this.fail('lost');
+  };
+
+  private fail(cause: 'lost' | 'shader') {
+    if (this.dead || this.troubled) return;
+    this.troubled = true;
+    cancelAnimationFrame(this.raf);
+    this.events.onTrouble?.(cause);
+  }
+  private troubled = false;
 
   // ------------------------------------------------------------------ state
 
@@ -346,6 +369,7 @@ export class HouseEngine {
     this.walker.setActive(on);
     roomUniforms.uIndoor.value = on ? 1 : 0;
     if (on === this.indoors) return;
+    drawing(true);
     this.indoors = on;
     if (on) {
       this.shift.x = 0;
@@ -408,7 +432,15 @@ export class HouseEngine {
       const w = this.walker;
       const near = (l: Lamp) => Math.hypot(l.x - w.x, l.z - w.z) + (room && l.x > room.x0 && l.x < room.x1 && l.z > room.z0 && l.z < room.z1 ? -100 : 0);
       use = this.roomLampsOn ? h.roomLamps.filter((l) => l.storey === w.storey).sort((a, b) => near(a) - near(b)) : [];
-    } else use = h.streetLamps.filter((l) => l.of.visible);
+    } else {
+      use = h.streetLamps.filter((l) => l.of.visible);
+      if (this.cutaway !== 'full') {
+        // A floor with its ceiling off gets a lamp above it that reaches into every room
+        const top = this.cutaway === 'ground' ? h.storeys[0] : this.cutaway === 'first' ? h.storeys[1] : h.storeys[1] + 11;
+        use.sort((a, b) => b.y - a.y);
+        use.unshift({ storey: 0, x: 11, y: top + 8, z: 15.5, cd: 480, reach: 46, color: OPEN_FLOOR_LIGHT });
+      }
+    }
     h.pool.forEach((l, i) => {
       const s = use[i];
       l.intensity = s ? s.cd : 0;
@@ -653,8 +685,7 @@ export class HouseEngine {
     skyUniforms.uSunDir.value.copy(this.sunDir);
     skyUniforms.uSunCol.value.copy(a.sunColor).multiplyScalar(a.sunIntensity / Math.PI);
 
-    const lit = this.lit() || this.indoors;
-    this.house?.lights.forEach((l) => (l.visible = lit));
+    this.lampsFor(this.slot());
     this.roomLightStale = true;
     this.captureEnvironment();
     this.renderer.shadowMap.needsUpdate = true;
@@ -709,13 +740,42 @@ export class HouseEngine {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-    this.renderer.setPixelRatio(dpr);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY.pixels));
     this.renderer.setSize(w, h);
-    this.pipeline.setSize(w * dpr, h * dpr);
+    this.fit(this.pace.now);
     this.camera.aspect = w / h;
     this.reframe();
     this.touch();
+  }
+
+  /** Draw at a share of the canvas resolution; the last pass scales it back up. */
+  private fit(share: number) {
+    this.pace.now = share;
+    const c = this.renderer.domElement;
+    this.pipeline.setSize(c.width * share, c.height * share);
+  }
+  /** Share of the resolution drawn now and while moving, and how the last moving frames went */
+  private pace = { now: 1, moving: 1, last: 0, n: 0, sum: 0 };
+
+  /** On a phone, trade resolution for smoothness until a moving picture keeps up with the finger. */
+  private keepPace(now: number, still: boolean) {
+    const p = this.pace;
+    if (still) p.last = 0;
+    else {
+      const dt = now - p.last;
+      if (p.last && dt < 500) {
+        p.sum += dt;
+        if (++p.n === 12) {
+          if (p.sum / p.n > 38 && p.moving > 0.5) p.moving = Math.max(0.5, p.moving * 0.82);
+          p.n = p.sum = 0;
+        }
+      }
+      p.last = now;
+    }
+    const want = still ? 1 : p.moving;
+    if (want === p.now) return;
+    this.fit(want);
+    this.frame = 0;
   }
 
   /** Fit the current preset to the window again, also while the camera is on its way there. */
@@ -781,9 +841,9 @@ export class HouseEngine {
     }
     if (!this.house) return;
     if (this.pending) this.goPending();
-    const lamps = this.lit() || this.indoors;
-    if (!this.compiled[lamps ? 'on' : 'off']) {
-      this.prepare(lamps);
+    const slot = this.slot();
+    if (!this.compiled[slot]) {
+      this.prepare(slot);
       return;
     }
 
@@ -832,31 +892,52 @@ export class HouseEngine {
 
     this.house.across.visible = this.camera.position.z < 42;
     const still = now - this.lastMove > SETTLE_DELAY;
-    if (this.frame >= SETTLE_FRAMES) return;
+    if (this.frame >= SETTLE_FRAMES && this.pace.now === 1) return;
     if (!still && this.frame > 0) return;
+    if (QUALITY.thrifty) this.keepPace(now, still);
     this.step(this.frame);
     this.pipeline.present(this.exposure, ATMOSPHERES[this.time].bloom, null, this.indoors);
     this.frame++;
     // Going in for the first time: wait a moment for the rooms to be lit
-    if (this.unveil && (!this.indoors || this.roomLight.ready || now - this.cutAt > 6000)) {
+    if (this.unveil && (!this.indoors || this.roomLight.ready || now - this.cutAt > (QUALITY.thrifty ? 3500 : 6000))) {
       this.unveil = false;
       this.events.onPreparing?.(false);
       this.veil.style.opacity = '0';
     }
     this.events.onProgress?.(this.frame / SETTLE_FRAMES);
     if (this.frame !== SETTLE_FRAMES) return;
-    // Idle now: get the other light set-up ready so switching to or from night is immediate
-    this.prepare(!lamps, true);
+    drawing(false);
+    // Idle now: get the other light set-ups ready so switching to or from night is immediate
+    this.prepareRest();
     // ...and the rooms, so that stepping inside is too
     if (!this.interior) window.setTimeout(() => !this.dead && !this.interior && !this.dirtyShape && this.frame >= SETTLE_FRAMES && (this.survey(), this.solveRoomLight()), 400);
   };
   private settling = false;
 
-  private async prepare(lit: boolean, quietly = false) {
-    const slot = lit ? 'on' : 'off';
+  /** Phones leave the lamps outside dark for whoever is indoors, which needs shaders of its own. */
+  private shaderSet(s: 'off' | 'on' | 'in') {
+    return s === 'in' && !QUALITY.thrifty ? 'on' : s;
+  }
+
+  private slot() {
+    return this.shaderSet(this.indoors ? 'in' : this.lit() ? 'on' : 'off');
+  }
+
+  private async prepareRest() {
+    for (const s of [this.shaderSet('in'), 'off', 'on'] as const) if (!this.compiled[s] && !this.dead && !this.troubled) await this.prepare(s, true);
+    if (this.frame >= SETTLE_FRAMES) drawing(false);
+  }
+
+  private lampsFor(slot: 'off' | 'on' | 'in') {
+    const pool: THREE.Light[] = this.house?.pool ?? [];
+    this.house?.lights.forEach((l) => (l.visible = slot === 'on' || (slot === 'in' && pool.includes(l))));
+  }
+
+  private async prepare(slot: 'off' | 'on' | 'in', quietly = false) {
     if (this.compiling || this.compiled[slot] || !this.house) return;
     this.compiling = true;
     if (!quietly) this.events.onPreparing?.(true);
+    drawing(true);
     const lights = this.house.lights;
     if (!this.scene.environment) {
       // Materials compile differently with and without an environment, so make sure there is one
@@ -867,7 +948,7 @@ export class HouseEngine {
       this.house.root.visible = true;
     }
     const was = lights.map((l) => l.visible);
-    lights.forEach((l) => (l.visible = lit));
+    this.lampsFor(slot);
     const done = this.pipeline.compile(this.scene, this.camera);
     lights.forEach((l, i) => (l.visible = was[i]));
     await done;
@@ -901,7 +982,7 @@ export class HouseEngine {
           .normalize()
       );
       this.renderer.shadowMap.needsUpdate = true;
-      this.skyVis.advance(this.scene, 6);
+      this.skyVis.advance(this.scene, QUALITY.skyStep);
       this.refined = true;
     }
     if (this.indoors) this.softenLamps(i);
@@ -985,7 +1066,7 @@ export class HouseEngine {
     this.busy = true;
     const { w, h } = this.pipeline.size;
     const aspect = w / h;
-    const max = Math.min(this.renderer.capabilities.maxTextureSize, 4096);
+    const max = Math.min(this.renderer.capabilities.maxTextureSize, QUALITY.photo);
     const pw = Math.min(width, max, Math.floor(max * aspect));
     const ph = Math.round(pw / aspect);
     const out = new THREE.WebGLRenderTarget(pw, ph, { depthBuffer: false });
@@ -1094,6 +1175,8 @@ export class HouseEngine {
 
   dispose() {
     this.dead = true;
+    drawing(false);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onLost);
     cancelAnimationFrame(this.raf);
     this.observer.disconnect();
     this.controls.dispose();
