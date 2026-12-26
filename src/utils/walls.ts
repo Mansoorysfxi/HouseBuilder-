@@ -82,7 +82,7 @@ export function guestSeats(r: Rect, openings: Opening[], openSides: Set<Side>): 
   const facing = doors.map((s) => s && OPPOSITE[s]).find((s) => s && free(s));
   const side = facing || rankWalls(r, openings, openSides)[0];
   const [w, d] = side === 'n' || side === 's' ? [r.x1 - r.x0, r.z1 - r.z0] : [r.z1 - r.z0, r.x1 - r.x0];
-  const toLeft = ({ n: 'w', s: 'e', w: 's', e: 'n' } as const)[side];
+  const toLeft = LEFT_OF[side];
 
   const from = SOFA + 0.2;
   // A door opposite needs its full swing
@@ -100,6 +100,59 @@ export function guestSeats(r: Rect, openings: Opening[], openSides: Set<Side>): 
   const clear = Math.min(x - (left ? SOFA : 0), w - (right ? SOFA : 0) - x);
   return { side, sofa: [x - len / 2, x + len / 2], left, right, table: { x, z: SOFA + 2.15, r: Math.max(0.7, Math.min(1.35, clear - 0.85)) } };
 }
+
+const LEFT_OF = { n: 'w', s: 'e', w: 's', e: 'n' } as const;
+
+export interface BedPlace {
+  side: Side;
+  /** Middle of the bed along that wall */
+  at: number;
+  w: number;
+  d: number;
+  /** Is there space for a bedside table to its left and right? */
+  tables: [boolean, boolean];
+}
+
+/** Width of a bedside table with the gap between it and the bed */
+export const BEDSIDE = 1.85;
+
+/** The bed stands on a free wall that faces a free wall, clear of the doors that open into the room. */
+export function bedPlace(r: Rect, openings: Opening[], openSides: Set<Side>): BedPlace {
+  const isDoor = (o: Opening) => o.kind === 'door' || o.kind === 'double-door';
+  const ranked = rankWalls(r, openings, openSides);
+  const free = (s: Side) => !openSides.has(s) && !openings.some((o) => o.kind !== 'window' && sideOf(o, r) === s);
+  // Where a wardrobe takes up the wall opposite, there is nowhere to hang the television
+  const side = ranked.find((s) => free(s) && !openSides.has(OPPOSITE[s])) ?? ranked[0];
+  const [w, d] = side === 'n' || side === 's' ? [r.x1 - r.x0, r.z1 - r.z0] : [r.z1 - r.z0, r.x1 - r.x0];
+  const bw = Math.min(5.6, w - 2.4);
+  const bd = Math.min(6.7, d - 1.8);
+
+  /** Doors on an adjoining wall that swing into the room; the hinge is measured out from the wall behind the bed */
+  const swings = (s: Side) =>
+    openings
+      .filter((o) => isDoor(o) && sideOf(o, r) === s && o.swingDir === (s === 'n' || s === 'w' ? 1 : -1))
+      .map((o) => {
+        const c = side === 'n' ? o.y - r.z0 : side === 's' ? r.z1 - o.y : side === 'w' ? o.x - r.x0 : r.x1 - o.x;
+        const towards = (o.hingeSide === 'start') === (side === 'n' || side === 'w');
+        return { near: c - o.width / 2, hinge: c + (towards ? -o.width / 2 : o.width / 2), width: o.width };
+      });
+  const [left, right] = [swings(LEFT_OF[side]), swings(OPPOSITE[LEFT_OF[side]])];
+  const keep = (doors: typeof left) => Math.max(0, ...doors.filter((o) => o.near < bd + 0.3).map((o) => o.width + 0.4));
+
+  const [lo, hi] = [keep(left) + bw / 2, w - keep(right) - bw / 2];
+  const room = Math.min(w / 2, bw / 2 + BEDSIDE + 0.1);
+  let at = w / 2;
+  if (lo <= hi) at = Math.min(w - room, Math.max(room, Math.min(hi, Math.max(lo, at))));
+
+  const table = (gap: number, doors: typeof left) =>
+    gap > BEDSIDE + 0.05 &&
+    // Out of the sweep of every door leaf
+    doors.every((o) => Math.hypot(gap - BEDSIDE, o.hinge - Math.min(1.4, Math.max(0.1, o.hinge))) > o.width + 0.05);
+  return { side, at, w: bw, d: bd, tables: [table(at - bw / 2, left), table(w - at - bw / 2, right)] };
+}
+
+/** Too shallow to walk into: a cupboard that belongs to the room it opens from. */
+export const isCupboard = (type: Room['type'], w: number, d: number) => (type === 'storage' || type === 'dress') && Math.min(w, d) < 2.4;
 
 export const COUNTER = 2.1;
 

@@ -315,6 +315,20 @@ function mainEntrance(L: Layer, shut: Layer, open: Layer, a0: number, a1: number
 function clearRects(rooms: Room[]): Array<{ room: Room; x0: number; z0: number; x1: number; z1: number }> {
   const out = rooms.map((room) => ({ room, x0: room.x, z0: room.y, x1: room.x + room.w, z1: room.y + room.h }));
   const min = 0.34;
+  type Box = (typeof out)[number];
+  const over = (a: Box, b: Box, k: 'x' | 'z') => Math.min(a[`${k}1`], b[`${k}1`]) - Math.max(a[`${k}0`], b[`${k}0`]);
+  // Rooms drawn edge to edge run into each other, and must still do so once the walls have their thickness
+  const joined = out.flatMap((a) =>
+    out.flatMap((b): Array<[Box, Box, 'x' | 'z']> =>
+      a === b
+        ? []
+        : Math.abs(b.x0 - a.x1) <= 0.03 && over(a, b, 'z') > 0.5
+          ? [[a, b, 'x']]
+          : Math.abs(b.z0 - a.z1) <= 0.03 && over(a, b, 'x') > 0.5
+            ? [[a, b, 'z']]
+            : []
+    )
+  );
   for (const a of out)
     for (const b of out) {
       if (a === b) continue;
@@ -331,6 +345,11 @@ function clearRects(rooms: Room[]): Array<{ room: Room; x0: number; z0: number; 
         b.z0 += (min - gz) / 2;
       }
     }
+  const area = (q: Box) => (q.x1 - q.x0) * (q.z1 - q.z0);
+  for (const [a, b, k] of joined) {
+    if (area(a) < area(b)) a[`${k}1`] = b[`${k}0`];
+    else b[`${k}0`] = a[`${k}1`];
+  }
   return out;
 }
 
@@ -428,7 +447,8 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
     y0: number,
     y1: number,
     above: Layer,
-    ops: Opening[]
+    ops: Opening[],
+    all: Room[] = floors[floor].rooms
   ) => {
     const storey = ({ ground: 0, first: 1, third: 2 } as const)[floor];
     const indoor = !isOutdoor(r);
@@ -441,7 +461,7 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
     if (r.type === 'porch') rooms[rooms.length - 1].stand = { x: (q.x0 + q.x1) / 2, z: q.z1 - 2.6, yaw: 0.05, pitch: -0.04 };
     // Facing the main sofa from across the table, between the doors
     if (r.type === 'guest' && Math.min(q.x1 - q.x0, q.z1 - q.z0) > SOFA + 3.5) {
-      const { side, table } = guestSeats(q, ops, openSidesOf(q, r, floors[floor].rooms));
+      const { side, table } = guestSeats(q, ops, openSidesOf(q, r, all));
       const back = 0.8;
       rooms[rooms.length - 1].stand = {
         ...{
@@ -582,9 +602,10 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
     }
 
     // Finished floors and furniture
+    const built = rects.map((q): Room => ({ ...q.room, x: q.x0, y: q.z0, w: q.x1 - q.x0, h: q.z1 - q.z0 }));
     for (const q of rects) {
       const { room, ...box } = q;
-      settle(id, room, room.type === 'stairs' && stair ? { ...box, z1: D - TOWER_T } : box, y, y + h, above, plan.openings);
+      settle(id, room, room.type === 'stairs' && stair ? { ...box, z1: D - TOWER_T } : box, y, y + h, above, plan.openings, built);
       if (q.room.type === 'open' && id !== 'ground') continue;
       if (q.room.type === 'stairs' && id !== 'ground') {
         L.box('floor:marble-carrara', PIER_X0 - 2, y, q.z0, xl - PIER_X0 + 2, 0.04, D - TOWER_T - q.z0, { ease: 0 });
@@ -593,7 +614,7 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
       const z1 = isOutdoor(q.room) ? D - 0.02 : q.z1;
       const x1 = isOutdoor(q.room) && stair ? stair.x0 : q.x1;
       L.box(`floor:${q.room.floorFinish}` as MatKey, q.x0 - 0.02, y, q.z0 - 0.02, x1 - q.x0 + 0.04, 0.04, z1 - q.z0 + 0.04, { ease: 0 });
-      furnishRoom(L, q.room, plan.rooms.filter((r) => r !== under), plan.openings, y + 0.04, q, h - 0.04);
+      furnishRoom(L, above, q.room, built, plan.openings, y + 0.04, q, h - 0.04);
     }
     if (id === 'ground' && stair) L.box('floor:outdoor-paver', stair.x0 - 0.4, y, D - TOWER_T - 0.02, PIER_X0 - stair.x0 + 0.42, 0.04, TOWER_T, { ease: 0 });
 
@@ -605,7 +626,7 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
       L.box('cut', under.x - 0.2, y + 6.5, uz1, under.w + 0.5, 0.01, 0.3, { ease: 0 });
       L.box('cut', ux1, y + 6.5, under.y, 0.3, 0.01, under.h, { ease: 0 });
       L.box(`floor:${under.floorFinish}` as MatKey, under.x, y + 0.03, under.y, under.w, 0.03, under.h, { ease: 0 });
-      furnishRoom(L, under, [], plan.openings, y + 0.06, { x0: under.x, z0: under.y, x1: ux1, z1: uz1 }, 6.4);
+      furnishRoom(L, above, under, [], plan.openings, y + 0.06, { x0: under.x, z0: under.y, x1: ux1, z1: uz1 }, 6.4);
       const tiled = Math.min(DADO.h, 6.5);
       L.wallFace(DADO.mat, under.x, under.y + 0.012, ux1, under.y + 0.012, y, y + tiled, 0, 1);
       L.wallFace(DADO.mat, under.x, uz1 - 0.012, ux1, uz1 - 0.012, y, y + tiled, 0, -1);
@@ -970,7 +991,7 @@ export function buildHouse3D(design: HouseDesign, bank: MaterialBank, plants: Pl
     settle('third', r, { x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1 }, yT, yT + blocks[i].h - 0.5, Q, floors.third.openings);
     if (r.type === 'stairs') return;
     R.box(`floor:${r.floorFinish}` as MatKey, q.x0, yT, q.z0, q.x1 - q.x0, 0.04, q.z1 - q.z0, { ease: 0 });
-    furnishRoom(R, r, [], floors.third.openings, yT + 0.04, q, blocks[i].h - 0.54);
+    furnishRoom(R, Q, r, [], floors.third.openings, yT + 0.04, q, blocks[i].h - 0.54);
   });
 
   // Front: level boundary wall that steps up into the mumty extension as one surface

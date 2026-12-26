@@ -29,7 +29,7 @@ import {
   ROOM_TYPE_META,
   snapFeet,
 } from '../utils/units';
-import { COUNTER, SOFA, Side, guestSeats, kitchenRuns, openSidesOf } from '../utils/walls';
+import { BEDSIDE, COUNTER, SOFA, Side, bedPlace, guestSeats, kitchenRuns, openSidesOf } from '../utils/walls';
 import { publicFile } from '../utils/published';
 import { Place, canVisit, roomName } from '../utils/rooms';
 import { usePinchZoom } from '../utils/usePinchZoom';
@@ -440,15 +440,6 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
       );
     }
 
-    if (room.type === 'storage' || room.type === 'dress') {
-      return (
-        <g pointerEvents="none">
-          <line x1={rx + 2} y1={ry + 2} x2={rx + rw - 2} y2={ry + rh - 2} stroke={stroke} strokeWidth={1.1} />
-          <line x1={rx + rw - 2} y1={ry + 2} x2={rx + 2} y2={ry + rh - 2} stroke={stroke} strokeWidth={0.7} strokeDasharray="3 3" />
-        </g>
-      );
-    }
-
     const rect = { x0: room.x, z0: room.y, x1: room.x + room.w, z1: room.y + room.h };
     /** Box standing against a wall, given in feet along the wall and out from it */
     const box = (side: Side, from: number, to: number, near: number, far: number) => {
@@ -460,6 +451,20 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
       }[side];
       return { x: rx + x0 * SCALE, y: ry + y0 * SCALE, width: (x1 - x0) * SCALE, height: (y1 - y0) * SCALE };
     };
+
+    if (room.type === 'storage' || room.type === 'dress') {
+      const open = openSidesOf(rect, room, floor.rooms);
+      return (
+        <g pointerEvents="none" stroke={stroke} strokeWidth={1.1}>
+          <line x1={rx + 2} y1={ry + 2} x2={rx + rw - 2} y2={ry + rh - 2} />
+          <line x1={rx + rw - 2} y1={ry + 2} x2={rx + 2} y2={ry + rh - 2} strokeWidth={0.7} strokeDasharray="3 3" />
+          {/* Doors towards the room it opens into */}
+          {[...open].map((side) => (
+            <rect key={side} {...box(side, 0, side === 'n' || side === 's' ? room.w : room.h, 0, 0.14)} fill="#ffffff" stroke="#14201f" />
+          ))}
+        </g>
+      );
+    }
 
     if (room.type === 'guest') {
       if (Math.min(room.w, room.h) < SOFA + 3.5) return null;
@@ -500,25 +505,19 @@ export const FloorPlanEditor: React.FC<FloorPlanEditorProps> = ({
       );
     }
 
-    if (room.type === 'bedroom' && rw >= 130 && rh >= 130) {
-      const bedW = Math.min(92, rw * 0.48);
-      const bedH = Math.min(115, rh * 0.56);
-      const bx = rx + (rw - bedW) / 2;
-      const by = ry + 14;
+    if (room.type === 'bedroom') {
+      if (room.w < 7 || room.h < 7) return null;
+      const { side, at, w, d, tables } = bedPlace(rect, floor.openings, openSidesOf(rect, room, floor.rooms));
+      const [from, to, pillow] = [at - w / 2, at + w / 2, w * 0.42];
       return (
-        <g pointerEvents="none">
-          <rect x={bx} y={by} width={bedW} height={bedH} rx={4} fill="none" stroke={stroke} strokeWidth={1.2} />
-          <rect x={bx + 6} y={by + 6} width={bedW * 0.4} height={15} rx={3} fill="none" stroke={stroke} />
-          <rect
-            x={bx + bedW - bedW * 0.4 - 6}
-            y={by + 6}
-            width={bedW * 0.4}
-            height={15}
-            rx={3}
-            fill="none"
-            stroke={stroke}
-          />
-          <line x1={bx} y1={by + 30} x2={bx + bedW} y2={by + 30} stroke={stroke} strokeDasharray="3 3" />
+        <g pointerEvents="none" fill="none" stroke={stroke} strokeWidth={1.2}>
+          <rect {...box(side, from, to, 0.2, d + 0.3)} rx={4} />
+          {[from + w * 0.05, from + w * 0.53].map((p) => (
+            <rect key={p} {...box(side, p, p + pillow, 0.45, 1.6)} rx={3} />
+          ))}
+          <rect {...box(side, from, to, 2.4, 2.4)} strokeDasharray="3 3" />
+          {tables[0] && <rect {...box(side, from - BEDSIDE, from - BEDSIDE + 1.45, 0.1, 1.4)} rx={2} />}
+          {tables[1] && <rect {...box(side, to + BEDSIDE - 1.45, to + BEDSIDE, 0.1, 1.4)} rx={2} />}
         </g>
       );
     }

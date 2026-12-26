@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Opening, Room } from '../types/house';
-import { GuestSeats, OPPOSITE, Rect, SOFA, Side, guestSeats, kitchenRuns, openSidesOf, rankWalls, sideOf } from '../utils/walls';
+import { BEDSIDE, BedPlace, GuestSeats, OPPOSITE, Rect, SOFA, Side, bedPlace, guestSeats, kitchenRuns, openSidesOf, rankWalls, sideOf } from '../utils/walls';
 import { Layer } from './kit';
+import { MatKey } from './materials';
 
 /** Local frame with the wall along x at z = 0 and the room in front of it. */
 function frame(r: Rect, side: Side, y: number): { m: THREE.Matrix4; w: number; d: number } {
@@ -18,11 +19,9 @@ function frame(r: Rect, side: Side, y: number): { m: THREE.Matrix4; w: number; d
   return { m, w: along ? r.x1 - r.x0 : r.z1 - r.z0, d: along ? r.z1 - r.z0 : r.x1 - r.x0 };
 }
 
-function bed(L: Layer, w: number, d: number) {
-  const bw = Math.min(5.6, w - 2.4);
-  const bd = Math.min(6.7, d - 1.8);
+function bed(L: Layer, { at, w: bw, d: bd, tables }: BedPlace) {
   if (bw < 3 || bd < 5) return;
-  const x = (w - bw) / 2;
+  const x = at - bw / 2;
   L.box('rug', x - 1.1, 0, 2.2, bw + 2.2, 0.05, bd - 0.6, { ease: 0.02 });
   L.box('timberDark', x - 0.1, 0.35, 0.3, bw + 0.2, 0.55, bd, { ease: 0.04 });
   L.box('black', x + 0.3, 0, 0.7, bw - 0.6, 0.35, bd - 0.9, { ease: 0 });
@@ -32,7 +31,7 @@ function bed(L: Layer, w: number, d: number) {
     const cw = (bw + 0.7) / ch;
     L.box('sofa', x - 0.35 + i * cw, 0.3, 0.06, cw, 3.6, 0.28, { ease: 0.09 });
   }
-  artwork(L, w / 2, 4.75, Math.min(4.2, bw * 0.72), 2.3, 1);
+  artwork(L, at, 4.75, Math.min(4.2, bw * 0.72), 2.3, 1);
   L.box('linen', x, 0.88, 0.36, bw, 0.75, bd - 0.1, { ease: 0.16 });
   L.box('linen', x - 0.09, 1.0, 2.5, bw + 0.18, 0.74, bd - 2.3, { ease: 0.13 });
   L.box('throw', x - 0.11, 1.04, bd - 1.9, bw + 0.22, 0.74, 1.35, { ease: 0.1 });
@@ -43,8 +42,8 @@ function bed(L: Layer, w: number, d: number) {
       L.box('sofa', 0, 0, 0, pw - 0.24, 0.32, 0.95, { ease: 0.14 })
     );
   }
-  const side = x - 0.35 - 1.5;
-  for (const nx of side > 0.1 ? [side, w - side - 1.45] : []) lampTable(L, nx, 0.1);
+  if (tables[0]) lampTable(L, x - BEDSIDE, 0.1);
+  if (tables[1]) lampTable(L, x + bw + BEDSIDE - 1.45, 0.1);
 }
 
 /** Small cabinet with a lit table lamp. */
@@ -256,18 +255,87 @@ function bathroom(L: Layer, w: number, d: number) {
   }
 }
 
-function wardrobe(L: Layer, w: number, d: number, h: number) {
-  L.box('timberLight', 0.04, 0.2, 0.04, w - 0.08, h, d - 0.1, { ease: 0.015 });
-  L.box('black', 0.1, 0, 0.1, w - 0.2, 0.2, d - 0.3, { ease: 0 });
+/** Hanging clothes: material, length, thickness */
+const CLOTHES: Array<[MatKey, number, number]> = [
+  ['linen', 2.9, 0.13],
+  ['throw', 3.5, 0.17],
+  ['black', 3.1, 0.12],
+  ['sofa', 2.7, 0.18],
+  ['linen', 3.9, 0.12],
+  ['paint:#7d3b34', 3.2, 0.15],
+  ['paint:#3f5871', 2.8, 0.14],
+];
+
+/**
+ * Built-in wardrobe with hanging space behind pairs of doors and shelves behind the last one.
+ * The lofts over it go up to the ceiling. They and the top come off with the ceiling, so that
+ * from above it reads as a wardrobe and not as a piece of floor.
+ */
+function wardrobe(L: Layer, above: Layer, m: THREE.Matrix4, w: number, d: number, height: number) {
+  const h = Math.min(7.6, height - 0.1);
+  const front = d - 0.1;
   const n = Math.max(2, Math.round(w / 1.6));
-  for (let i = 1; i < n; i++) L.box('timberDark', (w * i) / n - 0.012, 0.24, d - 0.062, 0.024, h - 0.08, 0.01, { ease: 0 });
-  for (let i = 0; i < n; i++) {
-    const cx = (w * (i + 0.5)) / n + (i % 2 ? -0.5 : 0.5) * (w / n - 0.35);
-    L.box('chrome', cx - 0.02, 3.2, d - 0.06, 0.045, 1.5, 0.07, { ease: 0.01 });
-  }
+  const leaf = (w - 0.04) / n;
+  const leaves = (K: Layer, y0: number, y1: number) => {
+    for (let i = 0; i < n; i++) K.box('timberLight', 0.02 + i * leaf + 0.012, y0, front, leaf - 0.024, y1 - y0, 0.07, { ease: 0.012 });
+    // Behind the gaps, so that nothing shows between closed doors
+    for (let i = 1; i < n; i++) K.box('timberDark', 0.02 + i * leaf - 0.05, y0, front - 0.03, 0.1, y1 - y0, 0.025, { ease: 0 });
+  };
+
+  L.with(m, () => {
+    L.box('black', 0.05, 0, 0.05, w - 0.1, 0.28, d - 0.4, { ease: 0 });
+    L.box('timberLight', 0.02, 0.28, 0.02, w - 0.04, 0.06, front - 0.02, { ease: 0 });
+    L.box('timberLight', 0.02, 0.28, 0.02, w - 0.04, h - 0.28, 0.05, { ease: 0 });
+    for (const x of [0.02, w - 0.08]) L.box('timberLight', x, 0.28, 0.02, 0.06, h - 0.28, front - 0.02, { ease: 0 });
+    leaves(L, 0.32, h);
+    for (let i = 0; i < n; i++) {
+      // Handles meet where a pair of doors does
+      const x = 0.02 + leaf * (i % 2 || i === n - 1 ? i + 0.1 : i + 0.9);
+      L.box('chrome', x - 0.025, 3.1, front + 0.07, 0.05, 1.5, 0.06, { ease: 0.01 });
+    }
+    const shelves = n % 2 ? n - 1 : n - 2;
+    for (let i = 0; i < n; i += 2) {
+      const [x0, x1] = [Math.max(0.08, 0.02 + i * leaf), i >= shelves ? w - 0.08 : 0.02 + (i + 2) * leaf];
+      if (x1 < w - 0.1) L.box('timberLight', x1 - 0.03, 0.34, 0.07, 0.06, h - 0.34, front - 0.1, { ease: 0 });
+      const depth = front - 0.12;
+      if (i >= shelves) {
+        for (let k = 0; k < 5; k++) {
+          const y = 0.34 + k * ((h - 1.1) / 4);
+          if (k) L.box('timberLight', x0, y - 0.05, 0.07, x1 - x0, 0.05, depth, { ease: 0 });
+          const piles = Math.max(1, Math.floor((x1 - x0) / 1.25));
+          for (let p = 0; p < piles; p++) {
+            const [mat] = CLOTHES[(k * 2 + p * 3) % CLOTHES.length];
+            const pw = Math.min(1.05, (x1 - x0) / piles - 0.16);
+            const px = x0 + ((p + 0.5) * (x1 - x0)) / piles - pw / 2;
+            for (let q = 0; q < 2 + ((k + p) % 2); q++) L.box(q % 2 ? 'linen' : mat, px, y + q * 0.17, 0.2, pw, 0.16, Math.min(1.1, depth - 0.25), { ease: 0.04 });
+          }
+        }
+        continue;
+      }
+      const mid = 0.07 + depth / 2;
+      const rail = h - 0.55;
+      L.box('chrome', x0, rail, mid - 0.04, x1 - x0, 0.08, 0.08, { ease: 0.01 });
+      const wide = Math.min(1.35, depth - 0.1);
+      let k = i;
+      for (let x = x0 + 0.14; x < x1 - 0.3; k++) {
+        const [mat, len, thick] = CLOTHES[k % CLOTHES.length];
+        L.box(mat, x, rail - 0.12 - len, mid - wide / 2, thick, len, wide, { ease: 0.05 });
+        x += thick + 0.07 + (k % 3) * 0.05;
+      }
+    }
+  });
+  above.with(m, () => {
+    if (height - h < 1) {
+      above.box('timberLight', 0.02, h, 0.02, w - 0.04, 0.06, d - 0.05, { ease: 0 });
+      return;
+    }
+    above.box('timberDark', 0.02, h, 0.02, w - 0.04, height - h, front - 0.02, { ease: 0 });
+    leaves(above, h + 0.03, height - 0.03);
+  });
 }
 
-export function furnishRoom(L: Layer, room: Room, all: Room[], openings: Opening[], floorY: number, rect: Rect, height: number) {
+/** `above` takes what comes off together with the ceiling. */
+export function furnishRoom(L: Layer, above: Layer, room: Room, all: Room[], openings: Opening[], floorY: number, rect: Rect, height: number) {
   const w = rect.x1 - rect.x0;
   const d = rect.z1 - rect.z0;
 
@@ -311,12 +379,14 @@ export function furnishRoom(L: Layer, room: Room, all: Room[], openings: Opening
     }
 
   switch (room.type) {
-    case 'bedroom':
+    case 'bedroom': {
       if (w < 7 || d < 7) return;
-      on(walls[0], (a, b) => bed(L, a, b));
-      on(OPPOSITE[walls[0]], (a) => airCon(L, a / 2, height - cove - 0.35));
-      if ((walls[0] === 'n' || walls[0] === 's' ? d : w) > 9.8) television(OPPOSITE[walls[0]]);
+      const place = bedPlace(rect, openings, openSides);
+      on(place.side, () => bed(L, place));
+      on(OPPOSITE[place.side], (a) => airCon(L, a / 2, height - cove - 0.35));
+      if ((place.side === 'n' || place.side === 's' ? d : w) > 9.8) television(OPPOSITE[place.side]);
       break;
+    }
     case 'living':
       if (w < 6 || d < 6) return;
       on(walls[0], (a, b) => lounge(L, a, b));
@@ -360,7 +430,8 @@ export function furnishRoom(L: Layer, room: Room, all: Room[], openings: Opening
     case 'dress': {
       // Doors open towards whichever long side is clear
       const side: Side = w >= d ? (openSides.has('s') ? 'n' : 's') : openSides.has('w') ? 'e' : 'w';
-      on(side === 's' ? (openSides.has('n') ? 's' : 'n') : side, (a, b) => wardrobe(L, a, b, 7.6));
+      const f = frame(rect, side === 's' ? (openSides.has('n') ? 's' : 'n') : side, floorY);
+      wardrobe(L, above, f.m, f.w, Math.min(2.1, f.d), height);
       break;
     }
   }

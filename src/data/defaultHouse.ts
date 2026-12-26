@@ -1,6 +1,6 @@
 import { FacadeConfig, FloorPlan, HouseDesign, Opening } from '../types/house';
 
-export const CURRENT_FEEDBACK_REVISION = 7;
+export const CURRENT_FEEDBACK_REVISION = 8;
 
 /** From the living room, hinged so that it folds back against the wardrobe wall, clear of the counters */
 const FIRST_KITCHEN_DOOR: Opening = {
@@ -72,14 +72,14 @@ export const DEFAULT_GROUND_FLOOR: FloorPlan = {
       name: 'WARDROBE',
       type: 'storage',
       x: 8.38,
-      y: 5.54,
-      w: 1.5,
-      h: 4.63,
+      y: 5.5,
+      w: 1.87,
+      h: 4.67,
       floorFinish: 'wood-oak',
       wallColor: '#e5ddd2',
       ceilingStyle: 'plain-gypsum',
       isEnclosed: true,
-      notes: 'Built-in recessed wardrobe alcove',
+      notes: 'Built-in wardrobe opening into the master bedroom',
     },
     {
       id: 'gf-bed-back',
@@ -1307,6 +1307,23 @@ function encloseFirstKitchen(plan?: FloorPlan) {
   }
 }
 
+/** Take out the wall that shuts the wardrobe off from the master bedroom, on plans that still have it. */
+function openGroundWardrobe(plan?: FloorPlan) {
+  const wardrobe = plan?.rooms.find((r) => r.id === 'gf-closet');
+  const bed = plan?.rooms.find((r) => r.id === 'gf-bed-back');
+  if (!plan || !wardrobe || !bed || wardrobe.type !== 'storage') return;
+  const wall = bed.x - (wardrobe.x + wardrobe.w);
+  if (wall < 0.06 || wall > 0.6 || wardrobe.y > bed.y + bed.h || wardrobe.y + wardrobe.h < bed.y) return;
+  const ft = (v: number) => Math.round(v * 100) / 100;
+  wardrobe.w = ft(bed.x - wardrobe.x);
+  // Line it up with the room it now belongs to
+  if (Math.abs(wardrobe.y - bed.y) < 0.06) [wardrobe.y, wardrobe.h] = [bed.y, ft(wardrobe.y + wardrobe.h - bed.y)];
+  if (wardrobe.notes === 'Built-in recessed wardrobe alcove') wardrobe.notes = 'Built-in wardrobe opening into the master bedroom';
+  // The window to the shaft sat partly in the wall that is gone
+  const win = plan.openings.find((o) => o.id === 'gf-o-bed-ots');
+  if (win && win.x === 10.8 && win.width === 1.5) [win.x, win.width] = [10.82, 1.1];
+}
+
 export function migrateHouseDesign(raw: HouseDesign): HouseDesign {
   const defaults = createDefaultHouseDesign();
   const migrated: HouseDesign = structuredClone(raw);
@@ -1417,6 +1434,9 @@ export function migrateHouseDesign(raw: HouseDesign): HouseDesign {
     if (migrated.meta) Object.assign(migrated.meta, { name: defaults.meta.name, location: '' });
     migrated.facade.showContext.houseNumber = '';
   }
+
+  // Revision < 8: Feedback #17, the wardrobe opens into the master bedroom instead of being walled in
+  if ((migrated.feedbackRevision ?? 1) < 8) openGroundWardrobe(migrated.floors?.ground);
 
   migrated.feedbackRevision = CURRENT_FEEDBACK_REVISION;
 

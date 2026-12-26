@@ -3,6 +3,7 @@ import type { BuiltHouse, IndoorRoom, Lamp } from './buildHouse3D';
 import { Atmosphere } from './sky';
 import type { FocusMsg, LightMsg, RoomGrid, SceneMsg, TraceLamp, VolumeMsg } from './lightWorker';
 import { QUALITY } from './quality';
+import { isCupboard } from '../utils/walls';
 
 /** Rooms the shader can address, over all storeys */
 const MAX_ROOMS = 40;
@@ -137,7 +138,9 @@ export class RoomLight {
 
   /** The model changed: lay out the probes again and send the new geometry. */
   setHouse(house: BuiltHouse, plan: { w: number; d: number }) {
-    const rooms = house.rooms.filter((r) => r.indoor).slice(0, MAX_ROOMS);
+    // The doors of a built-in cupboard are lit by the room they face, not by the dark behind them
+    const open = house.rooms.filter((r) => !isCupboard(r.type, r.x1 - r.x0, r.z1 - r.z0));
+    const rooms = open.filter((r) => r.indoor).slice(0, MAX_ROOMS);
     this.rooms = rooms;
     this.expire();
 
@@ -163,7 +166,7 @@ export class RoomLight {
         for (let s = 0; s < 3; s++) {
           let best: IndoorRoom | null = null;
           let bd = 1.0;
-          for (const r of house.rooms) {
+          for (const r of open) {
             if (r.storey !== s) continue;
             const d = Math.max(r.x0 - x, x - r.x1, r.z0 - z, z - r.z1, 0);
             const small = best && d === 0 && bd === 0 && (r.x1 - r.x0) * (r.z1 - r.z0) < (best.x1 - best.x0) * (best.z1 - best.z0);
